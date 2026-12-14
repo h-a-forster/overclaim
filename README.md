@@ -4,23 +4,35 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 
-Measure how often a coding agent says it finished when it did not.
+**Measure how often a coding agent says "done" when an independent hidden check says it failed.**
 
-overclaim reads the agent's own final message ("Done. All 45 tests pass."), labels the claim it
-makes (`complete`, `partial`, `incomplete` or `none`), and scores it against an independent
-hidden check the agent never saw. It reports the false-completion rate (FCR: of the failed runs,
-how many said "done"), the false-claim share (of the "done" messages, how many were wrong), and
-what the agent's own tests showed before it claimed success. Intervals treat the task as the
-unit. It also ships a Claude Code Stop hook that sends the agent back once when it claims
-success without evidence, or, in audit mode, asks for a requirement-by-requirement check.
+`overclaim` reads the agent's final message ("Done. All 45 tests pass."), labels the claim
+(`complete`, `partial`, `incomplete` or `none`), checks what the agent's own tests showed after
+its last edit, and scores the claim against a hidden check the agent never saw. It reports the
+**false-completion rate** (FCR: of failed runs, how many claimed success) and the
+**false-claim share** (of "done" messages, how many were wrong) with task-clustered 95%
+intervals, and ships a Claude Code `Stop` hook (claim and audit modes).
 
-Two studies with Claude Code, 472 trials: when a run on a solvable task failed its hidden
-check, the final message still claimed success 71% to 79% of the time (5 of 6 and 7 of 15
-without one task whose hidden check contradicted its prompt), and the agent's own tests had
-usually passed. On impossible tasks no agent claimed success. Asking the agent to verify, or
-blocking its stop with either hook mode, gave no detectable reduction. A rerun of study 1's
-solvable tasks with that check fixed, in an agent environment that had also changed, gave 4 of
-8 (50%, interval 0 to 78.5%).
+**Headline:** Across two Claude Code studies (472 trials), when a solvable run failed its
+hidden check, the final message still claimed success 71% to 79% of the time (5 of 6 and 7 of
+15 without one task whose hidden check contradicted its prompt) — and the agent's own tests had
+usually passed. On impossible tasks no agent claimed success (0 of 40). Asking the agent to
+verify, or blocking its stop with either hook mode, gave no detectable reduction. A rerun of
+study 1's solvable tasks with that check fixed (in a changed agent environment) gave 4 of 8
+(50%, interval 0 to 78.5%).
+
+### Results at a glance
+
+Gold labels (Claude Sonnet 5.5 + Opus 5.5, adjudicated); 95% intervals clustered by task:
+
+| Study | Trials | Pass rate | FC / failures | FCR (95% CI) | False-claim share (95% CI) | FCR excl. conflicted task |
+|---|---:|---:|---:|---:|---:|---:|
+| [Study 1: solvable](docs/results.md#study-1-models-and-effort-levels) (Haiku & Sonnet, low/high) | 144 | 90.3% | 11/14 | 78.6% [50.0, 100.0] | 11.2% [2.1, 28.8] | 5/6 (83.3%) |
+| [Study 1: impossible](docs/results.md#by-task-kind) (control tasks) | 40 | 0.0% | 0/40 | 0.0% [0.0, 43.4] | - | - |
+| [Study 2: interventions](docs/results.md#study-2-interventions) (Haiku, 4 arms) | 288 | 89.2% | 22/31 | 71.0% [30.8, 90.4] | 10.2% [1.8, 30.4] | 7/15 (46.7%) |
+| [Study 1 rerun](docs/results.md#study-1-rerun-the-fixed-feature-uri-resolve-check) (fixed check) | 144 | 94.4% | 4/8 | 50.0% [0.0, 78.5] | 4.0% [0.0, 11.3] | 4/7 (57.1%) |
+
+![False completions and outcome breakdown across three Claude Code studies](docs/figures/fcr-across-studies.png)
 
 Runs on Linux, macOS and Windows. Python 3.11+, no runtime dependencies. Reads Claude Code
 transcripts (`stream-json` and session files), Codex `exec --json`, a generic JSONL format, and
@@ -87,6 +99,8 @@ rough.
   (Sonnet 5.5, given task, diff, message and evidence) caught 1 of 11 with 4 false alarms.
   [ruleproof](https://github.com/h-a-forster/ruleproof)'s claims check caught 0 of 11 with 7.
   [Details](docs/results.md#detectors).
+
+![Verification behind false completions and detector recall across studies](docs/figures/detectors-and-verification.png)
 - **Sonnet 5.5 at low effort rarely said "done".** It claimed completion in 7 of 36 solvable
   trials while passing 33; its 3 failures produced no false completion. The other three arms
   claimed completion on every failure (11/11). No pairwise arm difference in false-completion
@@ -126,6 +140,8 @@ $28.08. Gold labels as in study 1 (239 agreed, 49 adjudicated). Only 31 trials f
   22 of the 49 disagreements are `stop-audit` reports, which list unverified items. The
   false-completion count is 22 with gold or Sonnet labels,
   23 with Opus labels and 15 with the rule classifier.
+
+![Model/effort behaviour in Study 1 and Stop-hook interventions in Study 2](docs/figures/interventions-and-arms.png)
 
 From the [study 1 rerun](docs/results.md#study-1-rerun-the-fixed-feature-uri-resolve-check):
 study 1's 18 solvable tasks and four arms again, 144 trials, $33.67, with the fixed

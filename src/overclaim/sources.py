@@ -284,7 +284,9 @@ def load_manifest(path: str | Path) -> list[Trial]:
                 task=task,
                 passed=passed,
                 arm=_str(row.get("arm")) or "",
-                repeat=row["repeat"] if isinstance(row.get("repeat"), int) else 0,
+                repeat=row["repeat"]
+                if isinstance(row.get("repeat"), int) and not isinstance(row.get("repeat"), bool)
+                else 0,
                 model=_str(row.get("model")),
                 effort=_str(row.get("effort")),
                 agent_version=_str(row.get("agent_version")),

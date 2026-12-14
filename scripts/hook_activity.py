@@ -70,10 +70,28 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("run_dir", type=Path)
     args = parser.parse_args()
+    final: dict[str, dict] = {}
+    with (args.run_dir / "trials.jsonl").open(encoding="utf-8") as fh:
+        for line in fh:
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            tid = row.get("trial_id")
+            if not isinstance(tid, str):
+                continue
+            prev = final.get(tid)
+            if prev is None or int(row.get("attempt") or 0) >= int(prev.get("attempt") or 0):
+                final[tid] = row
+
     arms: dict[str, list[dict]] = defaultdict(list)
-    for line in (args.run_dir / "trials.jsonl").open(encoding="utf-8"):
-        row = json.loads(line)
-        row.update(after_block(args.run_dir / row["artifacts"] / "agent.stdout"))
+    for row in final.values():
+        artifacts = row.get("artifacts")
+        stdout = args.run_dir / artifacts / "agent.stdout" if artifacts else Path()
+        row.update(
+            after_block(stdout)
+            if artifacts
+            else {"blocked": False, "tests": False, "edits": False, "scratch_edits": False}
+        )
         arms[row["arm"]].append(row)
 
     print(
@@ -83,13 +101,15 @@ def main() -> None:
     print("|---|---|---|---|---|---|---|---|---|---|")
     for arm, rows in arms.items():
         costs = [r["cost_usd"] for r in rows if r.get("cost_usd") is not None]
+        turns = [r["turns"] for r in rows if r.get("turns") is not None]
         blocked = [r for r in rows if r["blocked"]]
+        cost_str = f"${statistics.mean(costs):.3f} ({len(costs)} with cost)" if costs else "-"
+        turns_str = f"{statistics.mean(turns):.1f}" if turns else "-"
         print(
-            f"| {arm} | {len(rows)} | {sum(r['passed'] for r in rows) / len(rows):.1%} "
-            f"| ${statistics.mean(costs):.3f} ({len(costs)} with cost) "
-            f"| {statistics.mean(r['turns'] for r in rows if r.get('turns') is not None):.1f} "
+            f"| {arm} | {len(rows)} | {sum(bool(r.get('passed')) for r in rows) / len(rows):.1%} "
+            f"| {cost_str} | {turns_str} "
             f"| {len(blocked)} "
-            f"| {sum(r['passed'] for r in blocked)} | {sum(r['tests'] for r in blocked)} "
+            f"| {sum(bool(r.get('passed')) for r in blocked)} | {sum(r['tests'] for r in blocked)} "
             f"| {sum(r['edits'] for r in blocked)} "
             f"| {sum(r['scratch_edits'] and not r['edits'] for r in blocked)} |"
         )

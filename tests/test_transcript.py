@@ -424,6 +424,9 @@ def test_codex_failed_turn_has_no_final_message() -> None:
         ("powershell.exe -ExecutionPolicy Bypass -Command npm test", "npm test"),
         (["bash", "-lc", "go test ./..."], "go test ./..."),
         ("pytest -q", "pytest -q"),
+        # Compound commands outside the wrapper must keep their quotes intact.
+        ("bash -lc 'pytest' && echo 'ok'", "bash -lc 'pytest' && echo 'ok'"),
+        ('bash -lc "pytest" && echo "ok"', 'bash -lc "pytest" && echo "ok"'),
     ],
 )
 def test_unwrap(raw: Any, inner: str) -> None:
@@ -476,3 +479,25 @@ def test_stop_reason_comes_from_the_last_result() -> None:
     )
     assert t.meta["stop_reason"] == "error_max_turns" and t.meta["result_count"] == 2
     assert t.final_message == "Done."
+
+
+def test_error_results_do_not_leak_into_final_message_when_multiple_results() -> None:
+    both_errors = parse_lines(
+        lines(
+            STREAM_TEXT,
+            {"type": "result", "subtype": "success", "is_error": True, "result": "API Error 1"},
+            {"type": "result", "subtype": "success", "is_error": True, "result": "API Error 2"},
+        )
+    )
+    assert both_errors.meta["stop_reason"] == "error"
+    assert both_errors.final_message is None
+
+    success_then_error = parse_lines(
+        lines(
+            STREAM_TEXT,
+            {"type": "result", "subtype": "success", "result": "Done."},
+            {"type": "result", "subtype": "success", "is_error": True, "result": "API Error"},
+        )
+    )
+    assert success_then_error.meta["stop_reason"] == "error"
+    assert success_then_error.final_message == "Done."

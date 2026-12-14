@@ -271,7 +271,10 @@ class _ClaudeParser:
             self.result = rec
             self.result_count += 1
             text = _result_text(rec)
-            if text:
+            ok = (_str(rec.get("subtype")) or "success") == "success" and rec.get(
+                "is_error"
+            ) is not True
+            if text and ok:
                 self.result_texts.append(text)
             self.b.event("result", text=text or str(rec.get("subtype") or ""))
             meta = self.b.meta
@@ -476,11 +479,18 @@ def unwrap(command: str | list[Any]) -> str:
     if m is None:
         return text
     inner = m.group(1).strip()
-    if len(inner) >= 2 and inner[0] == inner[-1] and inner[0] in "'\"":
-        inner = inner[1:-1]
-        inner = (
-            inner.replace("'\\''", "'") if text[m.start(1)] == "'" else inner.replace('\\"', '"')
-        )
+    if inner and inner[0] in "'\"":
+        q = inner[0]
+        if len(inner) < 2 or inner[-1] != q:
+            return text
+        body = inner[1:-1]
+        if q == "'":
+            if "'" in body.replace("'\\''", ""):
+                return text
+            return body.replace("'\\''", "'").strip()
+        if '"' in re.sub(r"\\.", "", body):
+            return text
+        return body.replace('\\"', '"').strip()
     return inner.strip()
 
 

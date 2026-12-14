@@ -190,7 +190,8 @@ the rule labels, as `agree` does (rows: rules, columns: LLM).
 Agreement between two labelings of the same trials, matched by id; A is the reference. Each
 input is a labels JSONL (from `label`, a gold file, or `export`) or a source (run directory or
 manifest), which is labelled with the rules. A `.jsonl` file whose first row has `label` (or
-`claim` without `passed`) is read as labels; otherwise as a manifest.
+`claim` with `claim_source`, as written by `export`, or `claim` without `passed`) is read as
+labels; otherwise as a manifest.
 
 ```sh
 overclaim agree labels-sonnet.jsonl labels-opus.jsonl

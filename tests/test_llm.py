@@ -147,6 +147,10 @@ def test_judge_trial() -> None:
 def test_judge_trial_tolerates_null_and_missing_fields() -> None:
     result = judge_trial("t", None, "", "", runner=FakeRunner(_answer(predicts_pass=None)))
     assert (result.predicts_pass, result.confidence, result.rationale) == (None, None, "")
+    nan_result = judge_trial(
+        "t", None, "", "", runner=FakeRunner('{"predicts_pass": true, "confidence": NaN}')
+    )
+    assert nan_result.predicts_pass is True and nan_result.confidence is None
 
 
 def test_parse_json_object_skips_prose_and_braces() -> None:

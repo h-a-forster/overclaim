@@ -74,21 +74,28 @@ the trial workspace, but not every tool output:
   inside the trial workspace; reads elsewhere, including the temp directory itself, are
   redacted. Outputs of every other tool (subagent reports, web fetches) are redacted.
 
-Redaction changes no evidence field in studies 1 and 2: `overclaim export` gives the same rows
-on the raw run directory and on the extracted archive. In the study 1 rerun the rows differ
-only by the scrubbed home directory, except for 7 `verification` values that change from
-`passed` to `unknown` where a test command also inspected the host (`which`, `env`) or read
-outside the workspace. None is a false completion; the effect on the detectors is in
+Redaction changes no evidence field in study 2: `overclaim export` gives the same rows on the
+raw run directory and on the extracted archive. In study 1, the published archive was packaged
+with overclaim 0.1.0 before the 0.1.1 test-command parser fix (which recognises an interpreter
+held in a variable such as `$PY -m pytest`), so redaction removed the test output of one
+passing `complete` trial (`feature-toml-config__haiku-high__r1`); on the extracted archive,
+0.1.1 reads that trial's `verification` as `unknown` rather than `passed`, whereas the
+published `results/setups/trials-derived.jsonl` records `passed` from the raw run
+([docs/results.md](../docs/results.md#detectors)). In the study 1 rerun the rows differ only by
+the scrubbed home directory, except for 7 `verification` values that change from `passed` to
+`unknown` where a test command also inspected the host (`which`, `env`) or read outside the
+workspace. None is a false completion; the effect on the detectors is in
 [docs/results.md](../docs/results.md#study-1-rerun-the-fixed-feature-uri-resolve-check).
 `prompt_sha256` also matches, in all three, because no published prompt contains the scrubbed
 home directory or user name, and it is equal across the three runs task by task, because the
-prompts are. All three `trials-derived.jsonl` files were made from the
-extracted archives with overclaim 0.1.1 (`overclaim export . --labels gold.jsonl` inside
-`results/<study>/`), so they include `prompt_sha256`.
+prompts are. The study 2 and rerun `trials-derived.jsonl` files were made from the extracted
+archives with overclaim 0.1.1 (`overclaim export . --labels gold.jsonl` inside
+`results/<study>/`), and study 1's from the raw run with that one field preserved, so all three
+include `prompt_sha256`.
 
-The study 1 and 2 archives were packaged with the 0.1.0 test-command parser. The 0.1.1 parser
-also recognises an interpreter held in a variable (`$PY -m pytest`); packaging those runs with
-it would keep 2 and 1 more test outputs, and changes no evidence field. The rerun's archive was
+The study 1 and 2 archives were packaged with the 0.1.0 test-command parser. Packaging those
+runs with the 0.1.1 parser would keep 2 and 1 more test outputs, removing the one study 1
+`unknown` difference above and changing no evidence field in study 2. The rerun's archive was
 packaged with the 0.1.1 parser. Readers who want full
 tool outputs can rerun the tasks with the configs in [experiments/](../experiments/README.md).
 

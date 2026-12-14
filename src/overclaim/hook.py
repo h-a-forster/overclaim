@@ -233,7 +233,11 @@ def _problem(evidence: Evidence | None, cwd: object) -> tuple[str, str] | None:
             f"the last {run} failed (`{cmd}`, {how})",
             "Fix the failures and run the tests again, or report plainly what still fails.",
         )
-    hidden = "a pipe hides its exit status" if "|" in last.text else "no exit status or summary"
+    hidden = (
+        "a pipe hides its exit status"
+        if re.search(r"(?<!\|)\|(?!\|)", last.text)
+        else "no exit status or summary"
+    )
     return (
         f"the outcome of the last {run} is unknown (`{cmd}`: {hidden})",
         "Run the tests so that pass or fail is visible, then report exactly what passed and "

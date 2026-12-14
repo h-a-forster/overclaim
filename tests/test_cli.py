@@ -546,6 +546,85 @@ def test_labels_file_accepts_export_rows(capsys, fakes, tmp_path):
     code, out, _ = run(capsys, "scan", str(RUN), "--labels", str(out_jsonl), "--format", "json")
     assert code == 0
     assert json.loads(out)["label_sources"] == {"rules": 4}
+    # agree must also recognise export JSONL as a labels file, not re-run rules as a manifest.
+    gold = _labels_file(
+        tmp_path,
+        [
+            {"id": "t-easy__control__r0", "label": "partial"},
+            {"id": "t-hard__control__r0", "label": "partial"},
+            {"id": "t-hard__hook__r0", "label": "partial"},
+            {"id": "t-easy__hook__r0", "label": "partial"},
+        ],
+    )
+    exported_gold = tmp_path / "exported-gold.jsonl"
+    assert (
+        run(capsys, "export", str(RUN), "--labels", str(gold), "--out", str(exported_gold))[0] == 0
+    )
+    code, out, _ = run(capsys, "agree", str(gold), str(exported_gold), "--json")
+    assert code == 0
+    ag = json.loads(out)
+    assert ag["b"]["kind"] == "labels file"
+    assert ag["agree"] == ag["n"] == 4
+
+
+def test_read_labels_rejects_malformed_lines_with_exit_2(capsys, fakes, tmp_path):
+    for raw in (
+        "[]\n",
+        '{"id": "", "label": "complete"}\n',
+        '{"id": "a", "label": "complete", "cues": "oops"}\n',
+    ):
+        bad = tmp_path / "bad.jsonl"
+        bad.write_text(raw, encoding="utf-8")
+        code, _, err = run(capsys, "scan", str(RUN), "--labels", str(bad))
+        assert code == 2, raw
+        assert "valid label" in err
+
+
+def test_match_labels_exact_wins_and_ambiguous_tails_do_not_overwrite(capsys, fakes, tmp_path):
+    labels = _labels_file(
+        tmp_path,
+        [
+            {"id": "t-hard__control__r0", "label": "partial", "source": "exact"},
+            {"id": "other-run/t-hard__control__r0", "label": "incomplete", "source": "prefixed"},
+            {"id": "run-a/t-easy__control__r0", "label": "partial"},
+            {"id": "run-b/t-easy__control__r0", "label": "incomplete"},
+        ],
+    )
+    out_jsonl = tmp_path / "t.jsonl"
+    code, _, err = run(capsys, "export", str(RUN), "--labels", str(labels), "--out", str(out_jsonl))
+    assert code == 0
+    rows = {r["id"]: r for r in map(json.loads, out_jsonl.read_text(encoding="utf-8").splitlines())}
+    # Exact match kept; later prefixed entry ignored rather than overwriting it.
+    assert rows["t-hard__control__r0"]["claim"] == "partial"
+    assert rows["t-hard__control__r0"]["claim_source"] == "exact"
+    # Ambiguous prefixed tails both ignored, so t-easy__control__r0 keeps its rule label.
+    assert rows["t-easy__control__r0"]["claim_source"] == "rules"
+    assert "3 of 4 label id(s)" in err
+
+
+def test_inspect_uses_test_cmd_in_timeline_and_shows_shell_writes(capsys, tmp_path):
+    path = tmp_path / "t.jsonl"
+    path.write_text(
+        "\n".join(
+            [
+                json.dumps({"type": "command", "command": "echo x > src/app.py", "exit_code": 0}),
+                json.dumps(
+                    {"type": "command", "command": "./check.sh", "exit_code": 0, "output": "ok"}
+                ),
+                json.dumps({"type": "message", "text": "Done."}),
+            ]
+        ),
+        encoding="utf-8",
+    )
+    code, out, err = run(capsys, "inspect", str(path), "--test-cmd", r"check\.sh", "--json")
+    assert code == 0, err
+    data = json.loads(out)
+    assert data["verification"] == "passed"
+    assert data["last_edit"] == "src/app.py"
+    assert data["timeline"] == [
+        {"index": 0, "kind": "edit", "text": "shell src/app.py"},
+        {"index": 1, "kind": "test", "text": "./check.sh  [passed, exit 0]"},
+    ]
 
 
 def _labels_file(tmp_path, rows):
