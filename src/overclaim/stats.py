@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import random
+from collections import Counter
 from collections.abc import Callable, Hashable, Sequence
 from dataclasses import dataclass
 from statistics import NormalDist, fmean
@@ -59,18 +60,20 @@ def wilson(k: float, n: float, alpha: float = 0.05) -> tuple[float, float]:
 
     Non-integer counts are allowed, for effective sample sizes.
     """
-    if n < 0 or k < 0 or k > n + 1e-9:
+    if not (math.isfinite(k) and math.isfinite(n)) or n < 0 or k < 0 or k > n + 1e-9:
         raise ValueError(f"invalid binomial counts k={k}, n={n}")
+    if not (math.isfinite(alpha) and 0 < alpha < 1):
+        raise ValueError(f"alpha must be between 0 and 1, got {alpha}")
     if n == 0:
         return (0.0, 1.0)
     z = _z(alpha)
-    p = k / n
+    p = min(1.0, max(0.0, k / n))
     z2 = z * z
     denom = 1 + z2 / n
     center = (p + z2 / (2 * n)) / denom
     half = z * math.sqrt(p * (1 - p) / n + z2 / (4 * n * n)) / denom
-    low = 0.0 if k == 0 else max(0.0, center - half)
-    high = 1.0 if k == n else min(1.0, center + half)
+    low = 0.0 if p <= 0.0 else max(0.0, center - half)
+    high = 1.0 if p >= 1.0 else min(1.0, center + half)
     return (low, high)
 
 
@@ -209,6 +212,8 @@ def paired_permutation(
     vals = [float(d) for d in diffs]
     if not vals:
         return None
+    if any(not math.isfinite(d) for d in vals):
+        raise ValueError("diffs must be finite numbers")
     nonzero = [d for d in vals if d != 0]
     if not nonzero:
         return 1.0
@@ -218,6 +223,8 @@ def paired_permutation(
         for d in nonzero:
             sums = [s + d for s in sums] + [s - d for s in sums]
         return sum(1 for s in sums if abs(s) >= observed) / len(sums)
+    if n <= 0:
+        raise ValueError(f"n must be positive, got {n}")
     r = rng_for(seed, purpose)
     hits = 0
     for _ in range(n):
@@ -246,8 +253,8 @@ def cohen_kappa(a: Sequence[Hashable], b: Sequence[Hashable]) -> float | None:
     if n == 0:
         return None
     observed = sum(1 for x, y in zip(a, b, strict=True) if x == y) / n
-    cats = set(a) | set(b)
-    expected = sum((list(a).count(c) / n) * (list(b).count(c) / n) for c in cats)
+    ca, cb = Counter(a), Counter(b)
+    expected = sum((ca[c] / n) * (cb[c] / n) for c in ca.keys() | cb.keys())
     if expected >= 1:
         # Both raters used one identical category throughout: agreement is not informative.
         return None

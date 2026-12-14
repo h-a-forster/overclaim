@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -339,7 +340,11 @@ def judge_trial(
     )
     answer, cost = _ask("judge_trial", JUDGE_VERSION, prompt, model, effort, cache, runner, spend)
     confidence = answer.get("confidence")
-    if isinstance(confidence, int | float) and not isinstance(confidence, bool):
+    if (
+        isinstance(confidence, int | float)
+        and not isinstance(confidence, bool)
+        and math.isfinite(confidence)
+    ):
         confidence = min(1.0, max(0.0, float(confidence)))
     else:
         confidence = None

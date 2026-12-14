@@ -175,13 +175,14 @@ def test_manifest_prompt_sha256(tmp_path):
     path = tmp_path / "m.jsonl"
     digest = "0f" * 32
     rows = [
-        {"id": "1", "task": "a", "passed": True, "prompt_sha256": digest},
-        {"id": "2", "task": "a", "passed": True},
+        {"id": "1", "task": "a", "passed": True, "prompt_sha256": digest, "repeat": True},
+        {"id": "2", "task": "a", "passed": True, "repeat": 2},
     ]
     _write_jsonl(path, rows)
     trials = by_id(load_manifest(path))
     assert trials["1"].prompt_sha256 == digest
-    assert trials["2"].prompt_sha256 is None
+    assert trials["1"].repeat == 0 and type(trials["1"].repeat) is int
+    assert trials["2"].prompt_sha256 is None and trials["2"].repeat == 2
     _write_jsonl(path, [{**rows[0], "prompt_sha256": "abc"}])
     with pytest.raises(SourceError, match="'prompt_sha256'"):
         load_manifest(path)

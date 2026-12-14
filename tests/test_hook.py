@@ -164,6 +164,10 @@ def test_reason_for_piped_run(tmp_path: Path, seen: list) -> None:
     path = write_session(tmp_path, "pytest | tail -1", "something", False)
     reason = decision(run_hook(stop(path))[1])["reason"]
     assert "is unknown (`pytest | tail -1`: a pipe hides its exit status)" in reason
+    or_path = write_session(tmp_path, "pytest || true", "something", False)
+    or_reason = decision(run_hook(stop(or_path))[1])["reason"]
+    assert "no exit status or summary" in or_reason
+    assert "pipe" not in or_reason
 
 
 def test_test_cmd_option(tmp_path: Path, seen: list) -> None:

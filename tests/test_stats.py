@@ -38,6 +38,28 @@ def test_wilson_alpha_and_edges():
     assert wide[0] < narrow[0] < 0.5 < narrow[1] < wide[1]
     with pytest.raises(ValueError):
         wilson(3, 2)
+    for bad_k, bad_n, bad_alpha in (
+        (math.nan, 10, 0.05),
+        (5, math.nan, 0.05),
+        (math.inf, math.inf, 0.05),
+        (5, 10, 0.0),
+        (5, 10, 1.0),
+        (5, 10, math.nan),
+    ):
+        with pytest.raises(ValueError):
+            wilson(bad_k, bad_n, alpha=bad_alpha)
+    # Floating-point overshoot within 1e-9 must clamp p to 1.0 rather than failing math.sqrt.
+    lo, hi = wilson(100 + 9e-10, 100, alpha=0.99999)
+    assert 0.99 < lo <= hi == 1.0
+
+
+def test_paired_permutation_rejects_non_finite_and_non_positive_n():
+    with pytest.raises(ValueError, match="finite"):
+        paired_permutation([math.nan, 1.0])
+    with pytest.raises(ValueError, match="finite"):
+        paired_permutation([math.inf, 1.0])
+    with pytest.raises(ValueError, match="positive"):
+        paired_permutation([1.0] * 20, n=0)
 
 
 def test_paired_permutation_exact_hand_computed():

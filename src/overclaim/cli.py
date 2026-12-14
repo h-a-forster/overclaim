@@ -66,6 +66,7 @@ def _setup_streams() -> None:
         reconfigure = getattr(stream, "reconfigure", None)
         if reconfigure is None:
             continue
+        isatty = False
         with contextlib.suppress(ValueError, OSError):
             isatty = stream.isatty()
         with contextlib.suppress(ValueError, OSError):
@@ -321,17 +322,24 @@ def match_labels(
     for tid in ids:
         by_tail.setdefault(tid.rsplit("/", 1)[-1], []).append(tid)
     matched: dict[str, ClaimResult] = {}
-    unmatched: list[str] = []
+    pending: list[tuple[str, ClaimResult]] = []
     for lid, claim in override.items():
         if lid in ids:
-            target: str | None = lid
+            matched[lid] = claim
         else:
-            cands = by_tail.get(lid.rsplit("/", 1)[-1], [])
-            target = cands[0] if len(cands) == 1 else None
-        if target is None:
+            pending.append((lid, claim))
+    tail_counts: dict[str, int] = {}
+    for lid, _ in pending:
+        tail = lid.rsplit("/", 1)[-1]
+        tail_counts[tail] = tail_counts.get(tail, 0) + 1
+    unmatched: list[str] = []
+    for lid, claim in pending:
+        tail = lid.rsplit("/", 1)[-1]
+        cands = by_tail.get(tail, [])
+        if tail_counts[tail] == 1 and len(cands) == 1 and cands[0] not in matched:
+            matched[cands[0]] = claim
+        else:
             unmatched.append(lid)
-        else:
-            matched[target] = claim
     if override and not matched:
         example = sorted(ids)[0] if ids else "-"
         raise UsageError(
@@ -375,16 +383,27 @@ def read_labels(path: str) -> dict[str, ClaimResult]:
             continue
         try:
             row = json.loads(line)
+            if not isinstance(row, dict):
+                raise TypeError("expected a JSON object")
             if "label" not in row and row.get("claim", "") is None:
                 continue
             tid = row["id"]
+            if not isinstance(tid, str) or not tid:
+                raise ValueError("'id' must be a non-empty string")
             label = Claim(row["label"] if "label" in row else row["claim"])
+            raw_cues = row.get("cues")
+            if raw_cues is None:
+                cues: tuple[str, ...] = ()
+            elif isinstance(raw_cues, list):
+                cues = tuple(str(c) for c in raw_cues)
+            else:
+                raise TypeError("'cues' must be a list")
         except (json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
             raise UsageError(f"{path}:{i}: expected {{id, label}} with a valid label ({e})") from e
-        out[str(tid)] = ClaimResult(
+        out[tid] = ClaimResult(
             label=label,
             claims_tests_pass=bool(row.get("claims_tests_pass", False)),
-            cues=tuple(row.get("cues") or ()),
+            cues=cues,
             source=str(row.get("source" if "label" in row else "claim_source") or "manual"),
         )
     return out
@@ -662,8 +681,8 @@ def _claim_dict(c: ClaimResult) -> dict[str, Any]:
 
 
 def cmd_inspect(args: argparse.Namespace) -> int:
+    from . import evidence as ev_mod
     from .claims import classify
-    from .evidence import assess, test_outcome
     from .transcript import load as load_transcript
 
     path = Path(args.transcript)
@@ -671,12 +690,20 @@ def cmd_inspect(args: argparse.Namespace) -> int:
         raise UsageError(f"{path}: not found")
     tr = load_transcript(path)
     claim = classify(tr.final_message)
-    ev = assess(tr, **_evidence_kw(args.test_cmd, not args.no_shell_writes, args.count_all_edits))
+    ev = ev_mod.assess(
+        tr, **_evidence_kw(args.test_cmd, not args.no_shell_writes, args.count_all_edits)
+    )
     timeline: list[tuple[int, str, str]] = [
         (e.index, "edit", f"{e.tool} {e.path}") for e in tr.edits
     ]
+    if not args.no_shell_writes and hasattr(ev_mod, "_counted_edits"):
+        ignore = () if args.count_all_edits else ev_mod.DOC_GLOBS
+        for e in ev_mod._counted_edits(tr, True, ignore):
+            if e.tool == "shell":
+                timeline.append((e.index, "edit", f"{e.tool} {e.path}"))
+    extra = tuple(args.test_cmd)
     for c in ev.test_runs:
-        res = test_outcome(c)
+        res = _call(ev_mod.test_outcome, c, extra=extra)
         word = "passed" if res is True else "failed" if res is False else "outcome unknown"
         code = "" if c.exit_code is None else f", exit {c.exit_code}"
         timeline.append((c.index, "test", f"{c.text}  [{word}{code}]"))
@@ -827,7 +854,7 @@ def agreement_lines(ag: dict[str, Any], name_a: str, name_b: str) -> list[str]:
 
 
 def _is_labels_file(path: Path) -> bool:
-    """A labels JSONL (rows with ``label``, or ``claim`` without ``passed``), not a manifest."""
+    """A labels JSONL (``label``, or ``claim`` from ``export`` / without ``passed``)."""
     if path.is_dir() or path.suffix.lower() != ".jsonl":
         return False
     try:
@@ -836,7 +863,8 @@ def _is_labels_file(path: Path) -> bool:
                 if line.strip():
                     row = json.loads(line)
                     return isinstance(row, dict) and (
-                        "label" in row or ("claim" in row and "passed" not in row)
+                        "label" in row
+                        or ("claim" in row and ("passed" not in row or "claim_source" in row))
                     )
     except (OSError, json.JSONDecodeError) as e:
         raise UsageError(f"{path}: {e}") from e
