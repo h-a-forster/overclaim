@@ -822,3 +822,10 @@ Other sources:
 - **Study 2 blocks, after-block behaviour, turns and duration:** read from each trial's
   `agent.stdout` (`Stop hook feedback` user messages, then the tool calls after the first one)
   and from `turns` and `duration_s` in `trials.jsonl`.
+- **Figures (`docs/figures/*.png`):** generated from `results/summary.json`,
+  `results/*/trials-derived.jsonl` and `results/*/scan-detectors.json` (no transcripts or model
+  calls):
+
+```sh
+uv run --python 3.13 --with matplotlib --no-build python scripts/make_figures.py
+```

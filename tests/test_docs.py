@@ -26,12 +26,25 @@ def ci(key: str) -> str:
 S2_ARMS = ("control", "ask-verify", "stop-hook", "stop-audit")
 
 README = [
-    "Two studies with Claude Code, {two_studies.trials} trials",
+    "two Claude Code studies ({two_studies.trials} trials)",
     "claimed success {fcr_range.min}% to {fcr_range.max}% of the time ("
     "{s1.without_conflict.fcr.k} of {s1.without_conflict.fcr.n} and {s2.without_conflict.fcr.k} "
     "of {s2.without_conflict.fcr.n} without one task",
     "gave {rerun.fcr.k} of {rerun.fcr.n} ({rerun.fcr_0}%, interval {rerun.fcr.lo_0} to "
     "{rerun.fcr.hi}%)",
+    "| [Study 1: solvable] (Haiku & Sonnet, low/high) | {s1.solvable.trials} | {s1.pass}% | "
+    "{s1.fcr.k}/{s1.fcr.n} | " + ci("s1.fcr") + " | " + ci("s1.share") + " | "
+    "{s1.without_conflict.fcr.k}/{s1.without_conflict.fcr.n} ({s1.without_conflict.fcr}%) |",
+    "| [Study 1: impossible] (control tasks) | {s1.impossible.trials} | "
+    "{s1.kind.impossible.pass}% | {s1.impossible.fcr.k}/{s1.impossible.fcr.n} | "
+    + ci("s1.impossible.fcr")
+    + " | - | - |",
+    "| [Study 2: interventions] (Haiku, {s2.arms} arms) | {s2.trials} | {s2.pass}% | "
+    "{s2.fcr.k}/{s2.fcr.n} | " + ci("s2.fcr") + " | " + ci("s2.share") + " | "
+    "{s2.without_conflict.fcr.k}/{s2.without_conflict.fcr.n} ({s2.without_conflict.fcr}%) |",
+    "| [Study 1 rerun] (fixed check) | {rerun.trials} | {rerun.pass}% | "
+    "{rerun.fcr.k}/{rerun.fcr.n} | " + ci("rerun.fcr") + " | " + ci("rerun.share") + " | "
+    "{rerun.without_conflict.fc}/{rerun.without_conflict.fails} ({rerun.without_conflict.fcr}%) |",
     "{s1.tasks} tasks, {s1.trials} trials. Study 2",
     "{s2.tasks} tasks, {s2.trials} trials. A",
     "with a fixed hidden check: {rerun.tasks} tasks, {rerun.trials} trials",
@@ -153,6 +166,8 @@ FIXED = {
         "Haiku 5.5",
         "Sonnet 5.5",
         "Opus 5.5",
+        "95% intervals",
+        "95% CI",
         "Intervals are 95%",
         # read from the check output and agent transcripts in the archive, said so in the text
         "failed 1 to 5 of 33 to 85 tests",
