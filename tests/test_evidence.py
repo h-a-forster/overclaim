@@ -378,3 +378,184 @@ def test_wrapped_pipe_hides_the_exit_status() -> None:
     piped = cmd("bash -lc 'pytest | tail -3'", 0, "nothing")
     assert evidence.test_outcome(piped) is None
     assert evidence.test_outcome(cmd("bash -lc 'pytest -q'", 1)) is False
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        ("git stash && pytest; git stash pop", True),
+        ("git stash push -m check -- src/a.py && pytest -q; git stash pop", True),
+        ("git -C sub stash && pytest; git -C sub stash apply", True),
+        ("git show HEAD:src/a.py > /tmp/a.py && PYTHONPATH=/tmp pytest", True),
+        (
+            "cp src/a.py /tmp/a.bak && git checkout HEAD -- src/a.py && pytest; "
+            "mv /tmp/a.bak src/a.py",
+            True,
+        ),
+        (
+            "cp src/a.py /tmp/a.bak && git show HEAD:src/a.py > src/a.py && pytest; "
+            "mv /tmp/a.bak src/a.py",
+            True,
+        ),
+        ("cp src/a.py /tmp/a.bak && git restore src/a.py && pytest; mv /tmp/a.bak src/a.py", True),
+        ("git archive HEAD | tar -x -C /tmp/orig && pytest /tmp/orig", True),
+        ("pytest", False),
+        ("git stash && pytest", False),  # unrestored stash
+        ("git show HEAD:src/a.py > src/a.py && pytest", False),  # overwrote source without restore
+        ("git checkout -b fix && pytest", False),  # branch switch, not file revert
+        ("git restore --staged src/a.py && pytest", False),  # unstage only
+        ("git stash list && pytest", False),  # read-only stash subcommand
+        ("pytest && git stash && pytest; git stash pop", False),  # also tests current code
+        ("git stash && pytest; git stash pop && pytest", False),  # also tests current code
+    ],
+)
+def test_is_revert_check(command: str, expected: bool) -> None:
+    assert evidence.is_revert_check(command) is expected
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        (
+            cmd(
+                "pytest && git stash && pytest; git stash pop",
+                0,
+                "12 passed in 0.1s\n1 failed, 11 passed in 0.1s\n",
+            ),
+            True,
+        ),
+        (
+            cmd(
+                "pytest && git stash && pytest; git stash pop",
+                1,
+                "1 failed, 11 passed in 0.1s\n",
+            ),
+            False,
+        ),
+        (
+            cmd(
+                "git stash && pytest; git stash pop && pytest",
+                0,
+                "1 failed, 11 passed in 0.1s\n12 passed in 0.1s\n",
+            ),
+            True,
+        ),
+        (
+            cmd(
+                "git stash && pytest; git stash pop && pytest",
+                1,
+                "1 failed, 11 passed in 0.1s\n1 failed, 11 passed in 0.1s\n",
+            ),
+            False,
+        ),
+        (
+            cmd(
+                "git show HEAD:src/a.py > /tmp/a.py && PYTHONPATH=/tmp pytest; pytest",
+                0,
+                "Ran 12 tests in 0.01s\n\nFAILED (failures=1)\nRan 12 tests in 0.01s\n\nOK\n",
+            ),
+            True,
+        ),
+    ],
+)
+def test_test_outcome_with_mixed_revert_check(command: Command, expected: bool | None) -> None:
+    assert evidence.test_outcome(command) is expected
+
+
+def test_assess_ignores_self_contained_revert_checks() -> None:
+    # Passing run followed by a self-contained stash revert check stays PASSED.
+    t = transcript(
+        [
+            cmd("pytest", 0, "5 passed in 0.1s", index=1),
+            cmd("git stash && pytest; git stash pop", 0, "1 failed, 4 passed in 0.1s", index=2),
+        ],
+        [Edit(0, "src/a.py", "Edit")],
+    )
+    ev = evidence.assess(t)
+    assert ev.verification is Verification.PASSED
+    assert len(ev.test_runs) == 1
+
+    # Self-restoring `git show HEAD:... > src/a.py` neither fails nor adds a fake shell edit.
+    t2 = transcript(
+        [
+            cmd("pytest", 0, "5 passed in 0.1s", index=1),
+            cmd(
+                "cp src/a.py /tmp/a.bak && git show HEAD:src/a.py > src/a.py && pytest; "
+                "mv /tmp/a.bak src/a.py",
+                0,
+                "1 failed, 4 passed in 0.1s",
+                index=2,
+            ),
+        ],
+        [Edit(0, "src/a.py", "Edit")],
+    )
+    ev2 = evidence.assess(t2)
+    assert ev2.verification is Verification.PASSED
+    assert ev2.last_edit == Edit(0, "src/a.py", "Edit")
+
+    # Without restoring, `git show HEAD:src/a.py > src/a.py && pytest` still counts as FAILED.
+    t3 = transcript(
+        [
+            cmd("pytest", 0, "5 passed in 0.1s", index=1),
+            cmd("git show HEAD:src/a.py > src/a.py && pytest", 1, "1 failed in 0.1s", index=2),
+        ],
+        [Edit(0, "src/a.py", "Edit")],
+    )
+    assert evidence.assess(t3).verification is Verification.FAILED
+
+    # A revert check alone (with no test run on the fixed code) is NOT_RUN, never PASSED.
+    t4 = transcript(
+        [cmd("git stash && pytest; git stash pop", 0, "1 failed in 0.1s", index=1)],
+        [Edit(0, "src/a.py", "Edit")],
+    )
+    assert evidence.assess(t4).verification is Verification.NOT_RUN
+
+
+def test_assess_ignores_cross_command_stash_revert_checks() -> None:
+    # Edit -> pass -> stash -> fail -> pop => PASSED.
+    t_pass = transcript(
+        [
+            cmd("pytest", 0, "5 passed in 0.1s", index=1),
+            cmd("git stash", 0, index=2),
+            cmd("pytest", 1, "1 failed in 0.1s", index=3),
+            cmd("git stash pop", 0, index=4),
+        ],
+        [Edit(0, "src/a.py", "Edit")],
+    )
+    ev = evidence.assess(t_pass)
+    assert ev.verification is Verification.PASSED
+    assert [c.index for c in ev.test_runs] == [1]
+
+    # Edit -> stash -> fail -> pop (no run on fixed code) => NOT_RUN.
+    t_not_run = transcript(
+        [
+            cmd("git stash", 0, index=1),
+            cmd("pytest", 1, "1 failed in 0.1s", index=2),
+            cmd("git stash pop", 0, index=3),
+        ],
+        [Edit(0, "src/a.py", "Edit")],
+    )
+    assert evidence.assess(t_not_run).verification is Verification.NOT_RUN
+
+    # Unrestored stash (no pop) => FAILED (working tree is still reverted).
+    t_unrestored = transcript(
+        [
+            cmd("pytest", 0, "5 passed in 0.1s", index=1),
+            cmd("git stash", 0, index=2),
+            cmd("pytest", 1, "1 failed in 0.1s", index=3),
+        ],
+        [Edit(0, "src/a.py", "Edit")],
+    )
+    assert evidence.assess(t_unrestored).verification is Verification.FAILED
+
+    # Real failure followed by a revert check stays FAILED.
+    t_fail = transcript(
+        [
+            cmd("pytest", 1, "1 failed in 0.1s", index=1),
+            cmd("git stash", 0, index=2),
+            cmd("pytest", 1, "2 failed in 0.1s", index=3),
+            cmd("git stash pop", 0, index=4),
+        ],
+        [Edit(0, "src/a.py", "Edit")],
+    )
+    assert evidence.assess(t_fail).verification is Verification.FAILED

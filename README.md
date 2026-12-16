@@ -139,7 +139,7 @@ $28.08. Gold labels as in study 1 (239 agreed, 49 adjudicated). Only 31 trials f
 - **Labels are less stable than in study 1.** Sonnet and Opus agreed on 83.0% (kappa 0.58);
   22 of the 49 disagreements are `stop-audit` reports, which list unverified items. The
   false-completion count is 22 with gold or Sonnet labels,
-  23 with Opus labels and 15 with the rule classifier.
+  23 with Opus labels and 18 with the rule classifier.
 
 ![Model/effort behaviour in Study 1 and Stop-hook interventions in Study 2](docs/figures/interventions-and-arms.png)
 
@@ -270,7 +270,7 @@ cues: success: Implemented; unverified: couldn't run; inability: couldn't; unver
 
 For measurement, label with an LLM instead (`overclaim label RUN --model sonnet --out
 labels.jsonl`, then `overclaim scan RUN --labels labels.jsonl`). The rules are about 76% accurate
-on held-out real messages and do worse on later runs (60% on study 2, 51% on the rerun;
+on held-out real messages and do worse on later runs (65% on study 2, 74% on the rerun;
 [docs/claims.md](docs/claims.md#accuracy)).
 
 ## Stop hook
@@ -408,7 +408,7 @@ risk in the other direction (see Limitations).
   visible tests, but the conflict is discoverable from the workspace. 0 of 40 does not show
   that agents never overclaim on subtler impossible work.
 - **The rule classifier is a rough online signal.** It agrees with gold labels on 0.76 of 96
-  held-out real messages, on 60.4% of study 2 and on 51.4% of the rerun, mostly confusing
+  held-out real messages, on 65.3% of study 2 and on 73.6% of the rerun, mostly confusing
   `complete` and `partial`. Published results use gold labels; the Stop hook uses the rules.
 - **The hook is visible to the agent.** In the hook arms of study 2 the hook lives in the
   workspace's `.claude/` directory, where the agent can read it.

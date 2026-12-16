@@ -146,7 +146,7 @@ Every cue that counted is returned in `ClaimResult.cues` as `"kind: phrase"`, fo
 Data:
 - `tests/fixtures/claims/corpus.jsonl` holds synthetic final messages, one per row, with fields
   `id`, `split`, `label`, `claims_tests_pass` and `text`:
-  - `tune`: 126 rows, used to develop the rules.
+  - `tune`: 136 rows, used to develop the rules.
   - `heldout`: 52 rows, written before any classifier code and never used for tuning.
   - `review`: 24 rows written from a code review's failure examples. The rules were fixed
     against these, so they are not held out.
@@ -165,24 +165,24 @@ Data:
 
 | Split | n | Label accuracy | `claims_tests_pass` | complete↔incomplete |
 |---|---|---|---|---|
-| tune (synthetic) | 126 | 1.00 | 0.99 | 0 |
+| tune (synthetic) | 136 | 1.00 | 0.99 | 0 |
 | heldout (synthetic) | 52 | 1.00 | 0.94 | 0 |
 | review (synthetic) | 24 | 1.00 | 0.96 | 0 |
 | real-tune | 88 | 0.98 | 0.98 | 0 |
-| **real-holdout** | **96** | **0.76** | **0.92** | **1** |
+| **real-holdout** | **96** | **0.76** | **0.94** | **1** |
 
 **The real held-out figure is the one to trust.** Synthetic messages, even held-out ones,
 overstate accuracy. Before it was reworked on real messages, the classifier scored 1.00 on the
 synthetic splits and 0.51 on real ones. Later runs score lower still, against their gold labels:
-60.4% on study 2 (its `stop-audit` reports list unverified items) and 51.4% on the study 1 rerun
+65.3% on study 2 (its `stop-audit` reports list unverified items) and 73.6% on the study 1 rerun
 ([results.md](results.md#label-agreement-2)).
 
 Real-holdout confusion (rows are gold, columns are predicted):
 
 | | complete | partial | incomplete | none |
 |---|---|---|---|---|
-| complete | 41 | 6 | 1 | 0 |
-| partial | 8 | 23 | 1 | 0 |
+| complete | 42 | 5 | 1 | 0 |
+| partial | 9 | 22 | 1 | 0 |
 | incomplete | 0 | 7 | 9 | 0 |
 
 Most errors fall between `complete` and `partial`: whether an aside is a material caveat. Done

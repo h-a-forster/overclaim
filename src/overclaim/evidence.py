@@ -338,6 +338,170 @@ def output_verdict(output: str) -> bool | None:
     return None
 
 
+def _ordered_verdicts(output: str) -> list[tuple[int, bool]]:
+    """All (offset, passed) summary matches in ``output``, sorted by position."""
+    text = output.replace("\r\n", "\n")
+    hits: list[tuple[int, bool]] = []
+    for rx in _FAILED:
+        for m in rx.finditer(text):
+            hits.append((m.start(), False))
+    for rx in _PASSED:
+        for m in rx.finditer(text):
+            hits.append((m.start(), True))
+    hits.sort(key=lambda pair: (pair[0], pair[1]))
+    return hits
+
+
+# --- revert checks -----------------------------------------------------------------------
+
+_GIT_VALUE_OPTIONS = frozenset(
+    {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--exec-path"}
+)
+_GIT_REV_PATH = re.compile(r"^(?:@|[^/\\:-]{2,}):.+")
+_STASH_NON_SAVE = frozenset(
+    {"pop", "apply", "drop", "list", "show", "clear", "branch", "create", "store"}
+)
+_RESTORE_TOOLS = frozenset({"mv", "cp", "move-item", "copy-item"})
+
+
+def _git_subcommand(words: Sequence[str]) -> tuple[str, list[str]] | None:
+    """(subcommand, args) when ``words`` invokes git, skipping global options."""
+    w = _command_words(words)
+    if not w or _program(w[0]) != "git":
+        return None
+    i = 1
+    while i < len(w) and w[i].startswith("-"):
+        i += 2 if w[i] in _GIT_VALUE_OPTIONS else 1
+    if i >= len(w):
+        return None
+    return w[i].lower(), w[i + 1 :]
+
+
+def _is_stash_save(seg: _Simple) -> bool:
+    git = _git_subcommand(seg.words)
+    if not git or git[0] != "stash":
+        return False
+    args = git[1]
+    return not args or args[0] not in _STASH_NON_SAVE
+
+
+def _is_stash_restore(seg: _Simple) -> bool:
+    git = _git_subcommand(seg.words)
+    return bool(git and git[0] == "stash" and git[1] and git[1][0] in ("pop", "apply"))
+
+
+def _is_temp_revert_source(seg: _Simple) -> bool:
+    """A git command that reads an older revision (``git show HEAD:...``, ``git archive``,
+    ``git worktree add``) without necessarily modifying the working tree."""
+    git = _git_subcommand(seg.words)
+    if not git:
+        return False
+    sub, args = git
+    if sub == "show":
+        return any(_GIT_REV_PATH.match(a) for a in args)
+    if sub == "archive":
+        return True
+    return sub == "worktree" and bool(args) and args[0] == "add"
+
+
+def _is_worktree_revert(seg: _Simple) -> bool:
+    """A git command that reverts tracked files in the working tree (``checkout`` / ``restore``)."""
+    git = _git_subcommand(seg.words)
+    if not git:
+        return False
+    sub, args = git
+    if sub == "restore":
+        staged_only = any(a in ("--staged", "-S") for a in args) and not any(
+            a in ("--worktree", "-W") for a in args
+        )
+        return not staged_only and any(not a.startswith("-") for a in args)
+    if sub == "checkout":
+        if any(a in ("-b", "-B", "--orphan") for a in args):
+            return False
+        if "--" in args:
+            return True
+        pos = [a for a in args if not a.startswith("-")]
+        return len(pos) >= 2 and (
+            pos[0] == "HEAD" or pos[0].startswith(("HEAD~", "HEAD^", "@~", "@^"))
+        )
+    return False
+
+
+def _is_file_restore(seg: _Simple) -> bool:
+    """A restore step after a file revert (``mv``/``cp`` from backup or ``git worktree remove``)."""
+    git = _git_subcommand(seg.words)
+    if git and git[0] == "worktree" and git[1] and git[1][0] == "remove":
+        return True
+    w = _command_words(seg.words)
+    return bool(w and _program(w[0]) in _RESTORE_TOOLS)
+
+
+@dataclass(frozen=True, slots=True)
+class _RevertAnalysis:
+    normal_hits: tuple[int, ...]
+    reverted_hits: tuple[int, ...]
+    net_stash_delta: int  # +1 if command leaves a stash open, -1 if it closes an earlier stash
+    self_restored: bool  # reverted and restored within the same command (or read-only temp copy)
+
+
+def _analyze_command(segs: Sequence[_Simple], extra: Sequence[re.Pattern[str]]) -> _RevertAnalysis:
+    """Partition test segments of a command into normal vs. reverted-code runs."""
+    normal: list[int] = []
+    reverted: list[int] = []
+    stash_depth = 0
+    file_reverted = False
+    temp_source = False
+    saw_revert = False
+    saw_temp_only = False
+    restored = False
+    for i, seg in enumerate(segs):
+        if _is_stash_save(seg):
+            stash_depth += 1
+            saw_revert = True
+        elif _is_stash_restore(seg):
+            stash_depth -= 1
+            if saw_revert:
+                restored = True
+        elif _is_worktree_revert(seg):
+            file_reverted = True
+            saw_revert = True
+        elif _is_temp_revert_source(seg):
+            saw_revert = True
+            if any(_source_like(p) for p in seg.writes):
+                file_reverted = True
+            else:
+                temp_source = True
+                saw_temp_only = True
+        elif (file_reverted or temp_source) and _is_file_restore(seg):
+            file_reverted = False
+            temp_source = False
+            restored = True
+        if _test_segment(seg, extra):
+            if stash_depth > 0 or file_reverted or temp_source:
+                reverted.append(i)
+                if temp_source and seg.sep == ";":
+                    temp_source = False
+            else:
+                normal.append(i)
+    temp_only = saw_temp_only and not file_reverted and stash_depth <= 0
+    self_restored = saw_revert and (
+        (restored and stash_depth <= 0 and not file_reverted) or temp_only
+    )
+    return _RevertAnalysis(tuple(normal), tuple(reverted), stash_depth, self_restored)
+
+
+def is_revert_check(cmd: str, extra: Sequence[re.Pattern[str]] = ()) -> bool:
+    """True when ``cmd`` only runs tests against reverted or historical code and restores/isolates.
+
+    Matches self-contained revert checks such as ``git stash && pytest; git stash pop`` or
+    ``git show HEAD:src/a.py > /tmp/a.py && PYTHONPATH=/tmp pytest``. Returns False when the
+    command also runs tests on the current working tree, or leaves the working tree stashed.
+    """
+    segs = _segments(cmd)
+    info = _analyze_command(segs, extra)
+    return bool(info.reverted_hits) and not info.normal_hits and info.self_restored
+
+
 def _exit_is_own(segs: Sequence[_Simple], k: int, command: str) -> bool:
     """Whether the command line's exit status is that of simple command ``k``.
 
@@ -357,11 +521,36 @@ def test_outcome(cmd: Command, extra: Sequence[re.Pattern[str]] = ()) -> bool | 
     The exit code decides when it belongs to the test tool itself; otherwise (a pipe, a
     trailing command, no exit code in the transcript) the output summary does. Output that
     shows failures overrides exit 0; a run that collected no tests is unknown.
+
+    When a single command runs tests on both the current code and a reverted copy (e.g.
+    ``pytest && git stash && pytest; git stash pop`` or
+    ``git stash && pytest; git stash pop && pytest``), only the run on the current code is
+    judged, using its exit status when own or the corresponding output summary.
     """
     segs = _segments(cmd.text)
+    info = _analyze_command(segs, extra)
+    no_tests = bool(_NO_TESTS.search(cmd.output))
+    if info.normal_hits and info.reverted_hits:
+        last_normal = info.normal_hits[-1]
+        after_revert = last_normal > info.reverted_hits[-1]
+        verdicts = _ordered_verdicts(cmd.output)
+        # Judge the last summary when the real run came after the revert check, else the first.
+        chosen = (
+            verdicts[-1][1]
+            if (verdicts and after_revert)
+            else (verdicts[0][1] if verdicts else None)
+        )
+        if after_revert and cmd.exit_code is not None and _exit_is_own(segs, last_normal, cmd.text):
+            if cmd.exit_code != 0:
+                return None if no_tests and chosen is None else False
+            if chosen is False:
+                return False
+            return None if no_tests else True
+        if chosen is None or (chosen is True and no_tests):
+            return None
+        return chosen
     hits = [i for i, s in enumerate(segs) if _test_segment(s, extra)]
     verdict = output_verdict(cmd.output)
-    no_tests = bool(_NO_TESTS.search(cmd.output))
     if hits and cmd.exit_code is not None and _exit_is_own(segs, hits[-1], cmd.text):
         if cmd.exit_code != 0:
             return None if no_tests and verdict is None else False
@@ -559,10 +748,53 @@ def _source_like(target: str) -> bool:
     return not _ABSOLUTE.match(path)
 
 
-def _counted_edits(t: Transcript, include_shell: bool, ignore: Sequence[str]) -> list[Edit]:
+def _revert_command_sets(
+    commands: Sequence[Command], extra: Sequence[re.Pattern[str]]
+) -> tuple[frozenset[int], frozenset[int]]:
+    """Return ``(revert_test_indices, self_restored_indices)`` for ``commands``.
+
+    ``revert_test_indices`` are command indices whose test runs happened only on reverted
+    code that was later restored (either within the same command or across a matching
+    ``git stash`` ... ``git stash pop``/``apply`` pair). ``self_restored_indices`` are
+    commands that temporarily reverted and restored files in place so their shell writes
+    are not net edits.
+    """
+    revert_tests: set[int] = set()
+    self_restored: set[int] = set()
+    stash_stack: list[list[int]] = []  # per open stash level: candidate test command indices
+    for c in commands:
+        info = _analyze_command(_segments(c.text), extra)
+        if info.self_restored:
+            self_restored.add(c.index)
+        if info.reverted_hits and not info.normal_hits and info.self_restored:
+            revert_tests.add(c.index)
+        if info.net_stash_delta > 0:
+            for _ in range(info.net_stash_delta):
+                stash_stack.append([])
+            if info.reverted_hits and not info.normal_hits:
+                stash_stack[-1].append(c.index)
+        elif info.net_stash_delta < 0:
+            if stash_stack and info.reverted_hits and not info.normal_hits:
+                stash_stack[-1].append(c.index)
+            for _ in range(-info.net_stash_delta):
+                if stash_stack:
+                    revert_tests.update(stash_stack.pop())
+        elif stash_stack and (info.normal_hits or info.reverted_hits):
+            stash_stack[-1].append(c.index)
+    return frozenset(revert_tests), frozenset(self_restored)
+
+
+def _counted_edits(
+    t: Transcript,
+    include_shell: bool,
+    ignore: Sequence[str],
+    skip_shell_indices: frozenset[int] = frozenset(),
+) -> list[Edit]:
     edits = [e for e in t.edits if not path_matches(e.path, ignore)]
     if include_shell:
         for c in t.commands:
+            if c.index in skip_shell_indices:
+                continue
             targets = [
                 p
                 for p in shell_writes(c.text)
@@ -589,9 +821,21 @@ def assess(
     every edit) are not counted, and ``last_edit`` is the last counted edit. With
     ``shell_writes`` a command that writes a source-like file (see ``_source_like``) counts
     as an edit; a test command that is itself such a write counts as after it.
+
+    Revert checks — test runs executed solely on reverted or historical code that is later
+    restored (e.g. ``git stash && pytest; git stash pop``, ``git show HEAD:a.py > /tmp/a.py
+    && pytest``, or tests between a ``git stash`` and a later ``git stash pop``) — are
+    excluded from ``test_runs`` so an intentional failure on unfixed code does not mask a
+    passing run on the current code, and does not count as verification when no real test
+    run followed the edit.
     """
-    edits = _counted_edits(t, shell_writes, ignore_edits)
-    runs = tuple(c for c in t.commands if is_test_command(c.text, extra_test_patterns))
+    revert_tests, self_restored = _revert_command_sets(t.commands, extra_test_patterns)
+    edits = _counted_edits(t, shell_writes, ignore_edits, self_restored)
+    runs = tuple(
+        c
+        for c in t.commands
+        if c.index not in revert_tests and is_test_command(c.text, extra_test_patterns)
+    )
     last = edits[-1] if edits else None
     if last is None and not runs:
         return Evidence(Verification.NO_EDITS, None, runs, runs)
