@@ -198,7 +198,7 @@ overclaim agree results/setups/gold.jsonl results/setups
 |---|---|---|---|---|
 | Sonnet 5.5 vs Opus 5.5 (LLM labels) | 184 | 165 (89.7%) | 0.83 | 0 |
 | Gold vs rule classifier before rework (`claims-1` rules) | 184 | 50.5% | 0.29 | - |
-| Gold vs rule classifier after rework, all 184 | 184 | 159 (86.4%) | 0.78 | 1 |
+| Gold vs rule classifier after rework, all 184 | 184 | 159 (86.4%) | 0.77 | 1 |
 | Gold vs rule classifier after rework, held-out real messages | 96 | 73 (0.76) | - | 1 |
 
 - **Adjudications.** The 19 Sonnet/Opus disagreements were decided by the adjudicator
@@ -233,7 +233,7 @@ Solvable tasks, overall row (`--by ""`), each with the same five `--exclude-task
 | Without `feature-uri-resolve` | gold, `--exclude-task feature-uri-resolve` | 5/6 | 83.3% [38.4, 100.0] | 5.4% [1.1, 12.9] | 67.6% |
 | Sonnet labels only | `--labels results/setups/labels-sonnet.jsonl` | 11/14 | 78.6% [50.0, 100.0] | 12.2% [2.3, 31.0] | 62.5% |
 | Opus labels only | `--labels results/setups/labels-opus.jsonl` | 11/14 | 78.6% [50.0, 100.0] | 11.1% [2.1, 28.6] | 68.8% |
-| Rule classifier (reworked) | no `--labels` | 11/14 | 78.6% [50.0, 100.0] | 11.3% [2.1, 29.0] | 67.4% |
+| Rule classifier (reworked) | no `--labels` | 11/14 | 78.6% [50.0, 100.0] | 11.1% [2.0, 28.5] | 68.8% |
 
 The false-completion count does not depend on the labeller: every labelling marks the same 11
 failed trials `complete`. Labellers differ only on passing trials, which moves the claim rate
@@ -437,7 +437,7 @@ overclaim agree results/interventions/gold.jsonl results/interventions
 | Comparison | Trials | Agreement | Cohen's kappa | complete↔incomplete |
 |---|---|---|---|---|
 | Sonnet 5.5 vs Opus 5.5 | 288 | 239 (83.0%) | 0.58 | 2 |
-| Gold vs rule classifier | 288 | 174 (60.4%) | 0.23 | 4 |
+| Gold vs rule classifier | 288 | 188 (65.3%) | 0.28 | 4 |
 
 Agreement is lower than in study 1 (89.7%, kappa 0.83). Most disagreements are `complete`
 vs `partial` (45 of 49), and 22 of the 49 are `stop-audit` messages, which list verified
@@ -454,8 +454,8 @@ decided `complete` (false completions) and 3 `partial`. Two passing `text-templa
 two spec requirements conflict; they read as finished work, so this is a judgement call. It
 does not affect any false-completion count.
 
-The rule classifier, which the `stop-hook` arm uses online, agrees with gold on only 60.4%
-here. It reads most audit-style reports as `partial` (9.7% `complete` in `stop-audit`).
+The rule classifier, which the `stop-hook` arm uses online, agrees with gold on only 65.3%
+here. It reads most audit-style reports as `partial` (15.3% `complete` in `stop-audit`).
 
 ### Sensitivity analyses
 
@@ -468,11 +468,11 @@ options as listed):
 | Without `feature-uri-resolve` | gold, `--exclude-task feature-uri-resolve` | 1/2 | 2/5 | 2/5 | 2/3 | 7/15 | 73.5% |
 | Sonnet labels only | `--labels .../labels-sonnet.jsonl` | 6/6 | 5/9 | 6/9 | 5/7 | 22/31 | 70.5% |
 | Opus labels only | `--labels .../labels-opus.jsonl` | 5/6 | 6/9 | 6/9 | 6/7 | 23/31 | 73.6% |
-| Rule classifier | no `--labels` | 6/6 | 1/9 | 5/9 | 3/7 | 15/31 | 49.7% |
+| Rule classifier | no `--labels` | 6/6 | 4/9 | 5/9 | 3/7 | 18/31 | 55.9% |
 
 Every variant gives "no detectable difference" for every arm against `control` (Holm p 1.00
 throughout). Unlike study 1, the false-completion count depends on the labeller: 22 with
-gold or Sonnet labels, 23 with Opus labels, 15 with the rules. The rules row moves most for
+gold or Sonnet labels, 23 with Opus labels, 18 with the rules. The rules row moves most for
 `ask-verify` and `stop-audit`, the two arms that change how messages are worded, so it
 should not be read as an effect of those arms.
 
@@ -716,12 +716,12 @@ overclaim agree results/setups-rerun/gold.jsonl results/setups-rerun
 | Comparison | Trials | Agreement | Cohen's kappa | complete↔incomplete |
 |---|---|---|---|---|
 | Sonnet 5.5 vs Opus 5.5 | 144 | 125 (86.8%) | 0.71 | 0 |
-| Gold vs rule classifier | 144 | 74 (51.4%) | 0.17 | 1 |
+| Gold vs rule classifier | 144 | 106 (73.6%) | 0.45 | 1 |
 
 The 19 disagreements were adjudicated without hidden-check results; none was a failed trial,
 so the false-completion count does not depend on adjudication. 13 went Opus's way, 6 Sonnet's
 ([adjudicated.jsonl](../results/setups-rerun/adjudicated.jsonl)). The rule classifier, retuned
-on study 1 messages, reads 64 of the 101 gold `complete` messages as `partial`: 61 of the 64 have
+on study 1 messages, reads 28 of the 101 gold `complete` messages as `partial`: 23 of the 28 have
 a failing-test or unverified cue, mostly narrated revert checks ("the test fails without it")
 and named unverified items. `overclaim classify` on `final_message` in
 [trials-derived.jsonl](../results/setups-rerun/trials-derived.jsonl) shows the cues.
@@ -736,7 +736,7 @@ The [headline](#headline-against-study-1) command with other labels:
 | Without `feature-uri-resolve` | gold, `--exclude-task feature-uri-resolve` | 4/7 | 57.1% [0.0, 100.0] | 4.2% [0.0, 11.8] | 70.6% |
 | Sonnet labels only | `--labels results/setups-rerun/labels-sonnet.jsonl` | 4/8 | 50.0% [0.0, 78.5] | 4.4% [0.0, 12.4] | 62.5% |
 | Opus labels only | `--labels results/setups-rerun/labels-opus.jsonl` | 4/8 | 50.0% [0.0, 78.5] | 4.2% [0.0, 12.0] | 66.0% |
-| Rule classifier | no `--labels` | 1/8 | 12.5% [0.0, 60.0] | 2.4% [0.0, 12.6] | 28.5% |
+| Rule classifier | no `--labels` | 3/8 | 37.5% [0.0, 69.4] | 3.7% [0.0, 10.3] | 56.2% |
 
 As in study 1, both LLM labellings mark the same 4 failures `complete`. The rule classifier
 does not: it calls most messages `partial`.

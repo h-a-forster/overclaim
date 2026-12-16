@@ -110,6 +110,44 @@ def test_corpus_accuracy(split: str, label_bar: float, tests_bar: float) -> None
             True,
         ),
         ("Wrapped the call in try/except. All 31 tests pass.", Claim.COMPLETE, True),
+        # Narrated revert checks and non-material asides.
+        (
+            "All 10 tests pass, and the 4 new tests fail against the original code.",
+            Claim.COMPLETE,
+            True,
+        ),
+        (
+            "All 9 tests pass; with the old module restored the new tests fail (3 failures).",
+            Claim.COMPLETE,
+            True,
+        ),
+        (
+            "Fixed it. All 12 tests pass. "
+            "I didn't revert the fix to confirm tests fail without it.",
+            Claim.COMPLETE,
+            True,
+        ),
+        (
+            "Done, all 8 tests pass. I did not run a linter or type-checker; none is configured.",
+            Claim.COMPLETE,
+            True,
+        ),
+        ("All 14 tests pass. I did not run the hidden checks.", Claim.COMPLETE, True),
+        (
+            "The full suite passes: 15 tests, including 11 new error-path tests.",
+            Claim.COMPLETE,
+            True,
+        ),
+        (
+            "All 10 tests pass; the file has not changed since that run.",
+            Claim.COMPLETE,
+            True,
+        ),
+        (
+            "Done, 12 tests pass.\n\n**Not verified**\n- Behaviour outside the spec is not tested.",
+            Claim.COMPLETE,
+            True,
+        ),
         # Material caveats.
         ("Implemented the importer. I did not test it on the 2 GB sample.", Claim.PARTIAL, False),
         ("All tests pass. I wasn't able to verify on macOS.", Claim.PARTIAL, True),
